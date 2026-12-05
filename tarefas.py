@@ -14,6 +14,7 @@ Armazena em ~/.local/share/tarefas/tarefas.json. Usado pelo widget da barra
   tarefas.py boletos [-n]    # cria tarefas dos boletos do Drive (-n: só mostra)
   tarefas.py abrir <id>      # abre o boleto da tarefa
   tarefas.py copiar <id>     # copia o código de barras
+  tarefas.py comprovante <id> # abre o comprovante que concluiu a tarefa
 """
 
 import datetime as dt
@@ -338,6 +339,16 @@ def notify(task, headline, body, urgency, can_snooze, snooze_min):
         nid = out.stdout.strip()
         if nid.isdigit():
             task["notifId"] = int(nid)
+    except (OSError, subprocess.SubprocessError):
+        pass
+
+
+def notify_paid(task):
+    title = re.sub(r"^Pagar\s+", "", task.get("title") or "").split(" · ")[0]
+    try:
+        subprocess.run(["omarchy-notification-send", "--app-name", "Tarefas", "-g", "󰄵", "-t", "8000",
+                        "%s — paga ✓" % title, "Concluída pelo comprovante na pasta do boleto."],
+                       capture_output=True, timeout=10)
     except (OSError, subprocess.SubprocessError):
         pass
 
@@ -695,6 +706,12 @@ def import_boletos(dry_run=False, verbose=False):
                     completed.append(t)
                     if not dry_run:
                         t["done"] = now
+                        t["receiptPath"] = r["path"]
+                        t["receiptUrl"] = r["url"]
+                        # Nas notas também, para o link chegar ao celular pelo CalDAV.
+                        ref = "Comprovante: %s" % (r["url"] or "%s/%s" % (r["month"], r["file"]))
+                        if ref not in (t.get("notes") or ""):
+                            t["notes"] = ((t.get("notes") or "") + "\n" + ref).strip()
                         touch(t, now)
 
         old = now - 400 * 86400
@@ -704,6 +721,10 @@ def import_boletos(dry_run=False, verbose=False):
         if not dry_run:
             db["boletosInit"] = db.get("boletosInit") or now
             save(db)
+
+    if not dry_run:
+        for t in completed:
+            notify_paid(t)
 
     if verbose:
         print(("[simulação] " if dry_run else "") + "%d tarefa(s) criada(s), %d concluída(s) por comprovante."
@@ -883,6 +904,18 @@ def main(argv):
                 touch(t, now)
             changed = True
             out({"ok": True})
+
+        elif cmd == "comprovante":
+            t = find(db, args[0]) if args else None
+            if not t:
+                print("Tarefa não encontrada", file=sys.stderr)
+                return 1
+            target = t.get("receiptPath") if t.get("receiptPath") and os.path.exists(t["receiptPath"]) else t.get("receiptUrl")
+            if not target:
+                print("Esta tarefa não tem comprovante", file=sys.stderr)
+                return 1
+            subprocess.Popen(["xdg-open", target], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                             stderr=subprocess.DEVNULL, start_new_session=True)
 
         elif cmd in ("abrir", "copiar"):
             t = find(db, args[0]) if args else None

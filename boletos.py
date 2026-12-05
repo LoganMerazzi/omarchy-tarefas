@@ -38,6 +38,9 @@ RCLONE_REMOTE = "gdrive:"
 
 LOOKBACK_DAYS = 15      # boletos vencidos há mais que isso não viram tarefa
 MAX_PDF_BYTES = 15 * 1024 * 1024
+# Comprovantes podem ser PDF ou imagem (print do app do banco); boletos só PDF.
+RECEIPT_EXTS = (".pdf", ".jpg", ".jpeg", ".png", ".webp", ".heic")
+EXT_RE = re.compile(r"\.(pdf|jpe?g|png|webp|heic)$", re.I)
 
 MONTHS_PT = {"JAN": 1, "FEV": 2, "MAR": 3, "ABR": 4, "MAI": 5, "JUN": 6,
              "JUL": 7, "AGO": 8, "SET": 9, "OUT": 10, "NOV": 11, "DEZ": 12}
@@ -89,7 +92,7 @@ def months_around(today):
 
 
 def list_month(src, month):
-    """[(nome, caminho local, id do Drive ou None, tamanho)] dos PDFs do mês."""
+    """[(nome, caminho local, id do Drive ou None, tamanho)] dos PDFs e imagens do mês."""
     local_dir = os.path.join(src["folder"], month)
     files = []
     if src["remote"] and shutil.which("rclone"):
@@ -99,7 +102,7 @@ def list_month(src, month):
                                capture_output=True, text=True, timeout=60)
             if r.returncode == 0:
                 for e in json.loads(r.stdout or "[]"):
-                    if e.get("Name", "").lower().endswith(".pdf"):
+                    if e.get("Name", "").lower().endswith(RECEIPT_EXTS):
                         files.append((e["Name"], os.path.join(local_dir, e["Name"]), e.get("ID"), e.get("Size", 0)))
                 return files
         except (OSError, subprocess.SubprocessError, ValueError):
@@ -107,7 +110,7 @@ def list_month(src, month):
     try:
         for n in os.listdir(local_dir):
             p = os.path.join(local_dir, n)
-            if n.lower().endswith(".pdf") and os.path.isfile(p):
+            if n.lower().endswith(RECEIPT_EXTS) and os.path.isfile(p):
                 files.append((n, p, None, os.path.getsize(p)))
     except OSError:
         pass
@@ -251,7 +254,7 @@ def clean_name(filename):
     if "fNameZ=" in n:
         n = n.split("fNameZ=", 1)[1]
     n = urllib.parse.unquote(urllib.parse.unquote(n)).replace("+", " ")
-    n = re.sub(r"\.pdf$", "", n, flags=re.I)
+    n = EXT_RE.sub("", n)
     n = re.sub(r"\s+copy$", "", n, flags=re.I)
     n = re.sub(r"^\d{1,2}\s*-\s*", "", n)
     n = re.sub(r"\s*-\s*(boleto|comprovante)\s*$", "", n, flags=re.I)
@@ -313,8 +316,11 @@ def scan(today=None, seen=()):
                 title = clean_name(name)
                 if kind == "comprovante":
                     receipts.append({"key": match_key(title), "date": date_from_path(month, name) or today,
-                                     "source": src["name"], "file": name})
+                                     "source": src["name"], "file": name, "month": month, "path": path,
+                                     "url": ("https://drive.google.com/file/d/%s/view" % file_id) if file_id else ""})
                     continue
+                if not name.lower().endswith(".pdf"):
+                    continue                     # imagem sem "comprovante" no nome: não é boleto
                 if file_key in seen:
                     continue
                 if size and size > MAX_PDF_BYTES:
