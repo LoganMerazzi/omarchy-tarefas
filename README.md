@@ -25,7 +25,7 @@ omarchy bar put logan.tarefas --section centerBegin --index 0
 - Tags: `#obra`, `#empresa`… (saem do título; no painel, clique numa tag para filtrar — com filtro ativo, a tarefa nova já entra com a tag). Sincronizam como categorias (Tasks.org mostra e filtra).
 - Data: `hoje`, `amanhã`, `segunda`…`domingo`, `15/12`, `dia 30`, `em 30min|2h|3d`
 - Hora: `14h`, `14h30`, `9:30` (data sem hora = 9h)
-- Recorrência: `todo dia`, `toda semana`, `todo mês dia 5`, `todo ano 10/03`, `toda seg, qua e sex`, `todas as terças`, `mensalmente`… Ex.: `Academia toda seg, qua, sex 7h`. Ao concluir, a tarefa avança para a próxima data e a ocorrência fica registrada em Concluídas. Sincroniza como `RRULE` (Tasks.org entende).
+- Recorrência: `todo dia`, `toda semana`, `todo mês dia 5`, `todo ano 10/03`, `toda seg, qua e sex`, `todas as terças`, `às segundas`, `seg e qui` (vários dias ou plural = recorrente; `na segunda` = data única), `mensalmente`… Ex.: `Academia toda seg, qua, sex 7h`. Ao concluir, a tarefa avança para a próxima data e a ocorrência fica registrada em Concluídas. Sincroniza como `RRULE` (Tasks.org entende).
 
 ## Cobrança
 

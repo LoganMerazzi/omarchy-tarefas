@@ -31,13 +31,34 @@ EVERY = ("todo", "toda", "todos", "todas")
 # ── Texto ───────────────────────────────────────────────────────────────────
 
 def _weekday(word, weekdays):
-    """'seg' / 'segundas' / 'sextas-feiras' → 0..6, ou None."""
-    w = word.replace("-feiras", "-feira")
+    """'seg' / 'segundas' / 'sextas-feiras' → (0..6, plural?), ou (None, False)."""
+    w = re.sub(r"s?-feiras$", "-feira", word)      # "sextas-feiras" → "sexta-feira"
     if w in weekdays:
-        return weekdays[w]
+        return weekdays[w], w != word
     if w.endswith("s") and w[:-1] in weekdays:
-        return weekdays[w[:-1]]
-    return None
+        return weekdays[w[:-1]], True
+    return None, False
+
+
+_JOIN = ("e", "a", "as", "o", "os", "na", "no", "nas", "nos", "aos")
+LEADS = ("as", "aos", "nas", "nos")      # "às segundas", "aos sábados", "nas terças"
+
+
+def _days(fw, j):
+    """Lista de dias da semana a partir de fw[j]: (dias, algum no plural?, índice depois)."""
+    days, plural = [], False
+    while j < len(fw):
+        d, pl = _weekday(fw[j], _days.weekdays)
+        if d is not None:
+            if d not in days:
+                days.append(d)
+            plural = plural or pl
+            j += 1
+        elif fw[j] in _JOIN and j + 1 < len(fw) and _weekday(fw[j + 1], _days.weekdays)[0] is not None:
+            j += 1
+        else:
+            break
+    return sorted(days), plural, j
 
 
 def read(fw, i, weekdays):
@@ -46,10 +67,17 @@ def read(fw, i, weekdays):
     Devolve (regra, quantas palavras consumiu) ou (None, 0). A regra é um dict
     com freq e, se o texto disse, byday / bymonthday.
     """
+    _days.weekdays = weekdays
     w = fw[i]
     if w in ADVERBS:
         return {"freq": ADVERBS[w]}, 1
     if w not in EVERY:
+        # Sem "toda": vale como recorrência se são vários dias ("seg, qua e sex")
+        # ou algum no plural ("às segundas"). "na segunda" sozinho é data única.
+        start = i + 1 if w in LEADS else i
+        days, plural, end = _days(fw, start)
+        if days and (len(days) > 1 or plural):
+            return {"freq": "WEEKLY", "byday": days}, end - i
         return None, 0
     j = i + 1
     if j < len(fw) and fw[j] in ("os", "as", "o", "a"):
@@ -66,19 +94,9 @@ def read(fw, i, weekdays):
             return {"freq": "MONTHLY", "bymonthday": int(fw[k])}, k + 1 - i
     if nxt in _UNITS:
         return {"freq": _UNITS[nxt]}, j + 1 - i
-    days = []
-    while j < len(fw):
-        d = _weekday(fw[j], weekdays)
-        if d is not None:
-            if d not in days:
-                days.append(d)
-            j += 1
-        elif fw[j] in ("e", "a", "as", "o", "os") and j + 1 < len(fw) and _weekday(fw[j + 1], weekdays) is not None:
-            j += 1
-        else:
-            break
+    days, _, end = _days(fw, j)
     if days:
-        return {"freq": "WEEKLY", "byday": sorted(days)}, j - i
+        return {"freq": "WEEKLY", "byday": days}, end - i
     return None, 0
 
 
