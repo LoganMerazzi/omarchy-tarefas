@@ -55,6 +55,7 @@ CALDAV_COLLECTION=/usuario/tarefas/   # opcional
 - Sincroniza logo após cada mudança e a cada 2 min. Manual: `python3 tarefas.py sync`.
 - Conflito (mudou nos dois lados): vence a edição mais recente.
 - Campos que outros apps põem na tarefa (categorias, etc.) são preservados.
+- Concluídas saem da lista local depois de 7 dias, mas ficam no servidor como histórico (o Tasks.org mostra) até passarem do prazo de limpeza: 180 dias por padrão, ajustável nas configurações do widget (0 = nunca apagar). Pendentes e recorrentes nunca são apagadas por essa limpeza.
 
 ## Boletos do Google Drive
 
