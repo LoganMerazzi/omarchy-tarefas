@@ -23,6 +23,7 @@ Panel {
   readonly property int quietStart: intSetting("quietStart", 22, 0, 23)
   readonly property int quietEnd: intSetting("quietEnd", 8, 0, 23)
   readonly property int nearHours: intSetting("nearHours", 24, 0, 336)
+  readonly property int keepRemoteDays: intSetting("keepRemoteDays", 180, 0, 3650)
 
   // State from tarefas.py list
   property var pending: []
@@ -94,7 +95,7 @@ Panel {
       "--interval", String(nagIntervalMin), "--overdue-interval", String(overdueIntervalMin),
       "--max-snoozes", String(maxSnoozes), "--snooze", String(snoozeMin),
       "--quiet-start", String(quietStart), "--quiet-end", String(quietEnd),
-      "--near-hours", String(nearHours)]
+      "--near-hours", String(nearHours), "--keep-remote-days", String(keepRemoteDays)]
     tickProc.running = true
   }
 

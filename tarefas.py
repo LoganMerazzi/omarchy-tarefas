@@ -53,6 +53,7 @@ RECEIPT_WINDOW_DAYS = 20
 MAX_TITLE = 200
 MAX_TASKS = 500
 KEEP_DONE_DAYS = 7
+KEEP_REMOTE_DAYS = 180    # concluídas mais velhas que isso saem do servidor (0 = nunca)
 PRIORITY_NAMES = {1: "alta", 2: "média", 3: "baixa"}
 
 WEEKDAYS = {
@@ -552,6 +553,9 @@ def merge(db, remote, now):
     Conflito (mudou dos dois lados): vence a edição mais recente.
     """
     tomb = set(db.get("tombstones", []))
+    keep = int(db.get("keepRemoteDays", KEEP_REMOTE_DAYS))
+    old_before = now - keep * 86400
+    cleanup = []
     known = set()
     uploads = []
     for t in list(db["tasks"]):
@@ -583,8 +587,13 @@ def merge(db, remote, now):
         if href in known or href in tomb:
             continue
         r = sincronia.from_ics(ics)
-        # Concluídas que não conhecemos ficam só no servidor (histórico do celular).
-        if not r or r["done"] or not r["title"]:
+        # Concluídas que não conhecemos ficam só no servidor (histórico do celular),
+        # até passarem do prazo de limpeza. Recorrentes nunca são apagadas daqui.
+        if r and r["done"]:
+            if keep and r["done"] < old_before and not r.get("repeat"):
+                cleanup.append(href)
+            continue
+        if not r or not r["title"]:
             continue
         if sum(1 for t in db["tasks"] if not t.get("done")) >= MAX_TASKS:
             break
@@ -597,7 +606,7 @@ def merge(db, remote, now):
 
     deletes = [h for h in tomb if h in remote]
     db["tombstones"] = []
-    return uploads, deletes
+    return uploads, deletes, cleanup
 
 
 def sync(verbose=False):
@@ -615,7 +624,7 @@ def sync(verbose=False):
 
     dav = sincronia.Dav(cfg)
     status = {"ok": True}
-    stats = {"enviadas": 0, "apagadas": 0}
+    stats = {"enviadas": 0, "apagadas": 0, "limpas": 0}
     try:
         for _round in range(3):
             dav.ensure_collection()
@@ -623,7 +632,7 @@ def sync(verbose=False):
             now = int(time.time())
             with Locked():
                 db = load()
-                uploads, deletes = merge(db, remote, now)
+                uploads, deletes, cleanup = merge(db, remote, now)
                 save(db)
             results = {}
             for u in uploads:                            # rede, sem segurar a lista
@@ -631,6 +640,9 @@ def sync(verbose=False):
             for h in deletes:
                 dav.delete(h)
                 stats["apagadas"] += 1
+            for h in cleanup:
+                dav.delete(h)
+                stats["limpas"] += 1
             with Locked():
                 db = load()
                 for u in uploads:
@@ -660,7 +672,8 @@ def sync(verbose=False):
         save(db)
     if verbose:
         if status["ok"]:
-            print("Sincronizado: %d enviada(s), %d apagada(s) no servidor." % (stats["enviadas"], stats["apagadas"]))
+            print("Sincronizado: %d enviada(s), %d apagada(s) no servidor, %d concluída(s) antiga(s) removida(s)."
+                  % (stats["enviadas"], stats["apagadas"], stats["limpas"]))
         else:
             print("Falhou: %s" % status["error"], file=sys.stderr)
     return 0 if status["ok"] else 1
@@ -1101,6 +1114,7 @@ def main(argv):
                 "quiet_start": opt_int(args, "--quiet-start", 22, 0, 23),
                 "quiet_end": opt_int(args, "--quiet-end", 8, 0, 23),
                 "near_hours": opt_int(args, "--near-hours", 24, 0, 24 * 14),
+                "keep_remote_days": opt_int(args, "--keep-remote-days", KEEP_REMOTE_DAYS, 0, 3650),
             }
             sent = tick(db, now, opts)
             if now - (db.get("lastSyncTry") or 0) >= SYNC_EVERY and sincronia.config():
@@ -1111,8 +1125,10 @@ def main(argv):
                 db["lastBoletosTry"] = now
                 changed = True
                 spawn("boletos")
-            changed = bool(sent) or db.get("maxSnoozes") != opts["max_snoozes"]
+            changed = (changed or bool(sent) or db.get("maxSnoozes") != opts["max_snoozes"]
+                       or db.get("keepRemoteDays") != opts["keep_remote_days"])
             db["maxSnoozes"] = opts["max_snoozes"]
+            db["keepRemoteDays"] = opts["keep_remote_days"]
             out({"sent": sent})
 
         else:

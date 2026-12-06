@@ -25,7 +25,8 @@
       "maxSnoozes": 3,
       "snoozeMin": 60,
       "quietStart": 22,
-      "quietEnd": 8
+      "quietEnd": 8,
+      "keepRemoteDays": 180
     },
     "schema": [
       { "key": "nagIntervalMin", "type": "integer", "label": "Cobrança geral a cada (min)", "min": 5, "max": 1440, "step": 5, "defaultValue": 60, "description": "Lembra a pendência mais importante nesse intervalo." },
@@ -34,7 +35,8 @@
       { "key": "maxSnoozes", "type": "integer", "label": "Máximo de adiamentos por tarefa", "min": 0, "max": 99, "step": 1, "defaultValue": 3, "description": "Depois disso, só dá para concluir ou apagar." },
       { "key": "snoozeMin", "type": "integer", "label": "Adiar por (min)", "min": 5, "max": 1440, "step": 5, "defaultValue": 60 },
       { "key": "quietStart", "type": "integer", "label": "Silêncio a partir de (hora)", "min": 0, "max": 23, "step": 1, "defaultValue": 22 },
-      { "key": "quietEnd", "type": "integer", "label": "Silêncio até (hora)", "min": 0, "max": 23, "step": 1, "defaultValue": 8 }
+      { "key": "quietEnd", "type": "integer", "label": "Silêncio até (hora)", "min": 0, "max": 23, "step": 1, "defaultValue": 8 },
+      { "key": "keepRemoteDays", "type": "integer", "label": "Apagar do servidor concluídas há mais de (dias)", "min": 0, "max": 3650, "step": 30, "defaultValue": 180, "description": "Limpa o histórico no CalDAV (e no Tasks.org). 0 = nunca apagar. Pendentes e recorrentes nunca são apagadas." }
     ]
   }
 }
