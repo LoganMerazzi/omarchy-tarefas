@@ -15,6 +15,7 @@ Armazena em ~/.local/share/tarefas/tarefas.json. Usado pelo widget da barra
   tarefas.py abrir <id>      # abre o boleto da tarefa
   tarefas.py copiar <id>     # copia o código de barras
   tarefas.py comprovante <id> # abre o comprovante que concluiu a tarefa
+  tarefas.py repetir <id> mensal|toda seg, qua|nunca   # liga/desliga a recorrência
 """
 
 import datetime as dt
@@ -159,8 +160,37 @@ def complete(db, t, now):
     t["snoozes"] = 0
     t["snoozeUntil"] = 0
     t["lastNag"] = 0
+    if t.get("boleto"):
+        # O boleto do próximo período pode ter chegado antes desta conclusão e
+        # virado tarefa avulsa: a série fica com ele, sem duplicar.
+        other = next((x for x in db["tasks"] if x is not t and x is not rec and not x.get("done")
+                      and not x.get("repeat") and x.get("boleto") == t["boleto"] and x.get("due")
+                      and abs(x["due"] - nxt) <= RECEIPT_WINDOW_DAYS * 86400), None)
+        if other:
+            link_boleto(t, other)
+            db["tasks"].remove(other)
+            if other.get("href"):
+                db["tombstones"] = (db.get("tombstones", []) + [other["href"]])[-MAX_TOMBSTONES:]
     touch(t, now)
     return rec
+
+
+def link_boleto(series, src):
+    """Põe os dados de um boleto (tarefa ou dict com os mesmos campos) na ocorrência atual da série."""
+    for k in ("title", "notes", "due") + _OCCURRENCE_ONLY:
+        if src.get(k):
+            series[k] = src[k]
+    series["lastNag"] = 0
+
+
+def series_for(db, match_key, due_date):
+    """Série recorrente pendente desse boleto, vencendo perto de `due_date`, ainda sem boleto."""
+    for t in db["tasks"]:
+        if (not t.get("done") and t.get("repeat") and t.get("boleto") == match_key and t.get("due")
+                and not t.get("barcodeDigits") and not t.get("localPath")
+                and abs((dt.date.fromtimestamp(t["due"]) - due_date).days) <= RECEIPT_WINDOW_DAYS):
+            return t
+    return None
 
 
 def find(db, task_id):
@@ -681,7 +711,7 @@ def import_boletos(dry_run=False, verbose=False):
         groups.setdefault(b["key"], []).append(b)
 
     now = int(time.time())
-    created, completed, skipped = [], [], []
+    created, completed, skipped, linked = [], [], [], []
     with Locked():
         db = load()
         seen = db.setdefault("boletosVistos", {})
@@ -731,11 +761,27 @@ def import_boletos(dry_run=False, verbose=False):
             if b["due"] < cutoff:
                 skipped.append((label, "vencido em %s" % b["due"].strftime("%d/%m")))
                 continue
+            title, notes = boletos.task_text(b)
+            due = int(dt.datetime.combine(b["due"], dt.time(DEFAULT_MORNING_HOUR)).timestamp())
+            if b["barcodeDigits"] and any(x.get("barcodeDigits") == b["barcodeDigits"] for x in db["tasks"]):
+                skipped.append((label, "já está numa tarefa"))       # ex.: vinculado a uma série em outra máquina
+                continue
+            series = series_for(db, b["matchKey"], b["due"])
+            if series:
+                # Boleto do período de uma tarefa recorrente: entra na série, sem tarefa nova.
+                linked.append(series)
+                if not dry_run:
+                    link_boleto(series, {"title": title[:MAX_TITLE], "notes": notes, "due": due, "url": b["url"],
+                                         "localPath": b["path"], "barcodeDigits": b["barcodeDigits"]})
+                    touch(series, now)
+                    if b["pdf"] == "protegido":
+                        for g in group:
+                            locked_pdfs[g["fileKey"]] = series["id"]
+                            seen.pop(g["fileKey"], None)
+                continue
             if paid(b["matchKey"], b["due"]):
                 skipped.append((label, "já tem comprovante"))
                 continue
-            title, notes = boletos.task_text(b)
-            due = int(dt.datetime.combine(b["due"], dt.time(DEFAULT_MORNING_HOUR)).timestamp())
             tid = uuid.uuid4().hex[:12]
             # UID fixo pelo código de barras: duas máquinas lendo o mesmo boleto
             # geram a mesma tarefa no servidor.
@@ -793,6 +839,8 @@ def import_boletos(dry_run=False, verbose=False):
               % (len(created), len(completed)))
         for t in created:
             print("  + %s  [%s]" % (t["title"], human_due(t["due"])))
+        for t in linked:
+            print("  ↻ %s  [%s] (boleto vinculado à tarefa recorrente)" % (t["title"], human_due(t["due"])))
         for t in completed:
             print("  ✓ %s" % t["title"])
         for t in enriched:
@@ -971,6 +1019,43 @@ def main(argv):
                 touch(t, now)
             changed = True
             out({"ok": True})
+
+        elif cmd in ("repetir", "repetir-previa"):
+            t = find(db, args[0]) if args else None
+            if not t:
+                print("Tarefa não encontrada", file=sys.stderr)
+                return 1
+            rule = recorrencia.read_command(" ".join(args[1:]), WEEKDAYS, fold)
+            if rule is None:
+                if cmd == "repetir-previa":
+                    out({"ok": False, "repeatText": ""})
+                    return 0
+                print("Não entendi a recorrência (ex.: mensal, toda seg, qua, nunca)", file=sys.stderr)
+                return 2
+            due = t.get("due")
+            if rule and not due:
+                first = dt.datetime.combine(recorrencia.first_date(rule, dt.date.today()), dt.time(DEFAULT_MORNING_HOUR))
+                due = int(first.timestamp())
+                if due <= now:
+                    due = recorrencia.next_due(recorrencia.anchor(rule, first.date()), due, now) or due
+            rrule = recorrencia.anchor(rule, dt.date.fromtimestamp(due)) if rule else None
+            if cmd == "repetir-previa":
+                out({"ok": True, "repeat": rrule, "repeatText": recorrencia.human(rrule) if rrule else "sem recorrência",
+                     "dueText": human_due(due) if rule else ""})
+                return 0
+            if t.get("done"):
+                print("A tarefa já foi concluída", file=sys.stderr)
+                return 2
+            if rrule:
+                t["repeat"] = rrule
+                if not t.get("due"):
+                    t["due"] = due
+                    t["lastNag"] = 0
+            else:
+                t.pop("repeat", None)
+            touch(t, now)
+            changed = True
+            out({"ok": True, "repeat": rrule})
 
         elif cmd == "comprovante":
             t = find(db, args[0]) if args else None

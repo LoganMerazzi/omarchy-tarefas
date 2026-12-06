@@ -35,6 +35,8 @@ Panel {
   readonly property var visiblePending: filterTag === "" ? pending
     : pending.filter(function(t) { return (t.tags || []).indexOf(filterTag) >= 0 })
   property var preview: null
+  // Tarefa cuja recorrência está sendo editada no campo de texto (botão ↻).
+  property var repeatTask: null
   property var queue: []
 
   readonly property color foreground: bar ? bar.foreground : Color.foreground
@@ -105,7 +107,25 @@ Panel {
   function addTask(text) {
     var t = String(text || "").trim()
     if (!t) return
+    if (repeatTask) {
+      run(["repetir", repeatTask.id, t])
+      cancelRepeat()
+      return
+    }
     run(["add", withFilterTag(t)])
+    addField.text = ""
+    preview = null
+  }
+
+  function startRepeat(task) {
+    repeatTask = task
+    addField.text = ""
+    preview = null
+    addField.forceActiveFocus()
+  }
+
+  function cancelRepeat() {
+    repeatTask = null
     addField.text = ""
     preview = null
   }
@@ -157,6 +177,11 @@ Panel {
   }
 
   function previewText() {
+    if (repeatTask) {
+      if (!preview) return ""
+      if (!preview.ok) return "Não entendi: mensal · toda semana · toda seg, qua · todo dia · nunca"
+      return "→ ↻ " + preview.repeatText + (preview.dueText ? "  ·  próxima " + preview.dueText : "")
+    }
     if (!preview || !preview.title) return ""
     var s = "→ " + preview.title
     if (preview.dueText) s += "  ·  " + preview.dueText
@@ -167,6 +192,7 @@ Panel {
   }
 
   onOpenedChanged: if (opened) {
+    repeatTask = null
     reload()
     Qt.callLater(function() { addField.forceActiveFocus() })
   }
@@ -218,7 +244,9 @@ Panel {
     interval: 220
     onTriggered: {
       if (previewProc.running) { restart(); return }
-      previewProc.command = ["python3", "-I", root.helperPath, "parse", root.withFilterTag(addField.text.trim())]
+      previewProc.command = root.repeatTask
+        ? ["python3", "-I", root.helperPath, "repetir-previa", root.repeatTask.id, addField.text.trim()]
+        : ["python3", "-I", root.helperPath, "parse", root.withFilterTag(addField.text.trim())]
       previewProc.running = true
     }
   }
@@ -327,14 +355,16 @@ Panel {
           TextField {
             id: addField
             width: parent.width
-            placeholderText: root.filterTag !== "" ? "Nova tarefa em #" + root.filterTag + "…" : "Nova tarefa…  ex: Pagar boleto amanhã 10h ! #casa"
+            placeholderText: root.repeatTask ? "Repetir “" + root.repeatTask.title + "”: mensal, toda seg, qua, nunca…"
+              : root.filterTag !== "" ? "Nova tarefa em #" + root.filterTag + "…" : "Nova tarefa…  ex: Pagar boleto amanhã 10h ! #casa"
             foreground: root.foreground
             font.family: root.fontFamily
             maximumLength: 200
             onTextChanged: root.requestPreview()
             onAccepted: root.addTask(text)
             Keys.onEscapePressed: function(event) {
-              if (text !== "") text = ""
+              if (root.repeatTask) root.cancelRepeat()
+              else if (text !== "") text = ""
               else root.close()
               event.accepted = true
             }
@@ -566,6 +596,15 @@ Panel {
         foreground: root.foreground
         fontFamily: root.fontFamily
         onClicked: root.run(["copiar", row.task.id])
+      }
+
+      PanelActionButton {
+        visible: !row.isDone
+        iconText: "󰑖"
+        tooltipText: row.task.repeat ? "Mudar recorrência (↻ " + row.task.repeatText + ")" : "Repetir…"
+        foreground: root.foreground
+        fontFamily: root.fontFamily
+        onClicked: root.startRepeat(row.task)
       }
 
       PanelActionButton {

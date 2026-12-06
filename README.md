@@ -26,6 +26,7 @@ omarchy bar put logan.tarefas --section centerBegin --index 0
 - Data: `hoje`, `amanhã`, `segunda`…`domingo`, `15/12`, `dia 30`, `em 30min|2h|3d`
 - Hora: `14h`, `14h30`, `9:30` (data sem hora = 9h)
 - Recorrência: `todo dia`, `toda semana`, `todo mês dia 5`, `todo ano 10/03`, `toda seg, qua e sex`, `todas as terças`, `às segundas`, `seg e qui` (vários dias ou plural = recorrente; `na segunda` = data única), `mensalmente`… Ex.: `Academia toda seg, qua, sex 7h`. Ao concluir, a tarefa avança para a próxima data e a ocorrência fica registrada em Concluídas. Sincroniza como `RRULE` (Tasks.org entende).
+- Tarefa já existente: no painel, 󰑖 abre o campo em modo "Repetir" (digite `mensal`, `toda seg, qua`, `nunca`…, Enter confirma, Esc cancela); no terminal, `tarefas.py repetir <id> mensal`. Num boleto recorrente, o boleto do mês seguinte entra na mesma tarefa em vez de criar outra.
 
 ## Cobrança
 
