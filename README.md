@@ -25,6 +25,7 @@ omarchy bar put logan.tarefas --section centerBegin --index 0
 - Tags: `#obra`, `#empresa`… (saem do título; no painel, clique numa tag para filtrar — com filtro ativo, a tarefa nova já entra com a tag). Sincronizam como categorias (Tasks.org mostra e filtra).
 - Data: `hoje`, `amanhã`, `segunda`…`domingo`, `15/12`, `dia 30`, `em 30min|2h|3d`
 - Hora: `14h`, `14h30`, `9:30` (data sem hora = 9h)
+- Recorrência: `todo dia`, `toda semana`, `todo mês dia 5`, `todo ano 10/03`, `toda seg, qua e sex`, `todas as terças`, `às segundas`, `seg e qui` (vários dias ou plural = recorrente; `na segunda` = data única), `mensalmente`… Ex.: `Academia toda seg, qua, sex 7h`. Ao concluir, a tarefa avança para a próxima data e a ocorrência fica registrada em Concluídas. Sincroniza como `RRULE` (Tasks.org entende).
 
 ## Cobrança
 
@@ -72,7 +73,7 @@ rotulo = empresa
 - Vencimento e valor saem do código de barras (bancário ou de arrecadação, como DAS e DARF), do texto do PDF ou do nome do arquivo (`08 - Claro - Boleto.pdf` na pasta `2026/12`).
 - Entra com as tags `#pagamento` e `#pessoal`/`#empresa` (nome da seção ou `rotulo`).
 - A tarefa traz o link do Drive (abre no celular) e o código de barras. No painel, 󰈙 abre o PDF e 󰆏 copia o código.
-- Um `Comprovante` com o mesmo nome conclui a tarefa.
+- Um `Comprovante` com o mesmo nome (PDF ou imagem: jpg, png, webp, heic) conclui a tarefa. No painel, a tarefa concluída ganha um botão para abrir o comprovante.
 - Arquivos duplicados (mesmo código de barras) viram uma tarefa só. Nomes com "não pagar" ou "gerada errada" são ignorados.
 - PDFs protegidos: senhas em `~/.config/tarefas/pdf-senhas`, uma por linha (chmod 600). As senhas nunca aparecem na linha de comando.
 - Na primeira execução só entram boletos a vencer. Depois, entram também os vencidos há até 15 dias.

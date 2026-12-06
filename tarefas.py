@@ -41,6 +41,7 @@ MAX_TOMBSTONES = 500
 # Rodamos com `python3 -I`, que não põe a pasta do script no sys.path.
 sys.path.insert(0, os.path.dirname(SELF))
 import sincronia  # noqa: E402
+import recorrencia  # noqa: E402
 import boletos  # noqa: E402
 
 BOLETOS_EVERY = 30 * 60
@@ -124,6 +125,44 @@ def touch(t, now):
     t["modified"] = now
 
 
+# Campos de sincronia/notificação que não passam para o registro de uma ocorrência.
+_SERIES_ONLY = ("href", "newHref", "etag", "ics", "rev", "syncedRev", "notifId", "repeat", "uid", "modified")
+# Dados de um boleto específico: ficam no registro, a série espera o do próximo período.
+_OCCURRENCE_ONLY = ("localPath", "url", "barcodeDigits", "receiptPath", "receiptUrl")
+
+
+def complete(db, t, now):
+    """Conclui a tarefa e devolve a tarefa concluída.
+
+    Recorrente: a série mantém id/UID e avança para a próxima ocorrência; a
+    ocorrência de agora vira uma cópia concluída, sem regra, como registro.
+    """
+    nxt = recorrencia.next_due(t.get("repeat"), t.get("due"), now) if t.get("repeat") else None
+    if not nxt:
+        t["done"] = now
+        touch(t, now)
+        return t
+    rec = {k: v for k, v in t.items() if k not in _SERIES_ONLY}
+    rec["id"] = uuid.uuid4().hex[:12]
+    rec["uid"] = "%s@tarefas" % rec["id"]
+    rec["done"] = now
+    rec["snoozeUntil"] = 0
+    touch(rec, now)
+    db["tasks"].append(rec)
+    if t.get("boleto"):
+        for k in _OCCURRENCE_ONLY:
+            t.pop(k, None)
+        t["notes"] = ""                 # valor/código de barras eram desta ocorrência
+        t["title"] = (t.get("title") or "").split(" · ")[0]
+    t.pop("notifId", None)
+    t["due"] = nxt
+    t["snoozes"] = 0
+    t["snoozeUntil"] = 0
+    t["lastNag"] = 0
+    touch(t, now)
+    return rec
+
+
 def find(db, task_id):
     task_id = str(task_id)
     for t in db["tasks"]:
@@ -159,9 +198,11 @@ def add_tags(tags, new):
 
 
 def parse(text, now=None):
-    """'Pagar boleto amanhã 10h ! #casa' -> (title, due_epoch|None, priority, tags)."""
+    """'Pagar boleto amanhã 10h ! #casa' -> (title, due_epoch|None, priority, tags, rrule|None)."""
     now = now or dt.datetime.now()
     words = text.split()
+    fw = [fold(x).strip(",.;") for x in words]
+    repeat = None
     keep = []
     priority = 2
     date = None
@@ -173,6 +214,13 @@ def parse(text, now=None):
         w = words[i]
         f = fold(w).strip(",.;")
         nxt = fold(words[i + 1]).strip(",.;") if i + 1 < len(words) else ""
+
+        if repeat is None:
+            r, n = recorrencia.read(fw, i, WEEKDAYS)
+            if r:
+                repeat = r                  # "todo dia", "toda seg, qua e sex", "todo mês dia 5"…
+                i += n
+                continue
 
         if TAG_RE.match(w.strip(",.;")):
             add_tags(tags, [TAG_RE.match(w.strip(",.;")).group(1)])
@@ -248,6 +296,18 @@ def parse(text, now=None):
     due = None
     if rel:
         due = rel
+    elif repeat and not date:
+        # Primeira ocorrência da série; se o horário de hoje já passou, a seguinte.
+        first = dt.datetime.combine(recorrencia.first_date(repeat, now.date()),
+                                    tod or dt.time(DEFAULT_MORNING_HOUR, 0))
+        due = first
+        if first <= now and not tod and first.date() == now.date():
+            due = now.replace(second=0, microsecond=0)      # como "hoje" sem horário
+        elif first <= now:
+            nxt_ts = recorrencia.next_due(recorrencia.anchor(repeat, first.date()),
+                                          int(first.timestamp()), now.timestamp())
+            if nxt_ts:
+                due = dt.datetime.fromtimestamp(nxt_ts)
     elif date or tod:
         if date and tod:
             due = dt.datetime.combine(date, tod)
@@ -259,7 +319,8 @@ def parse(text, now=None):
             due = dt.datetime.combine(date, dt.time(DEFAULT_MORNING_HOUR, 0))
             if due < now:
                 due = now.replace(second=0, microsecond=0)
-    return title, (int(due.timestamp()) if due else None), priority, tags
+    rrule = recorrencia.anchor(repeat, due.date()) if repeat and due else None
+    return title, (int(due.timestamp()) if due else None), priority, tags, rrule
 
 
 # ── Formatting ──────────────────────────────────────────────────────────────
@@ -304,6 +365,7 @@ def public(db, now):
         tt["overdue"] = bool(not t.get("done") and t.get("due") and t["due"] <= now)
         tt["snoozed"] = bool(not t.get("done") and (t.get("snoozeUntil") or 0) > now)
         tt["dueText"] = human_due(t.get("due"))
+        tt["repeatText"] = recorrencia.human(t.get("repeat")) if not t.get("done") else ""
         tasks.append(tt)
     pending = sorted([t for t in tasks if not t.get("done")], key=lambda t: (not t["overdue"],) + sort_key(t))
     done = sorted([t for t in tasks if t.get("done")], key=lambda t: -t["done"])
@@ -442,7 +504,7 @@ def is_dirty(t):
 
 def apply_remote(t, r, now):
     old_due = t.get("due")
-    for k in ("title", "priority", "done", "notes", "url", "uid", "tags"):
+    for k in ("title", "priority", "done", "notes", "url", "uid", "tags", "repeat"):
         t[k] = r.get(k)
     t["due"] = r.get("due")
     if "snoozes" in r:
@@ -699,20 +761,20 @@ def import_boletos(dry_run=False, verbose=False):
             if rk in seen:
                 continue
             seen[rk] = now
-            for t in db["tasks"]:
+            for t in list(db["tasks"]):
                 if t.get("done") or not t.get("boleto") or t["boleto"] != r["key"] or not t.get("due"):
                     continue
                 if abs((dt.date.fromtimestamp(t["due"]) - r["date"]).days) <= RECEIPT_WINDOW_DAYS:
-                    completed.append(t)
-                    if not dry_run:
-                        t["done"] = now
+                    if dry_run:
+                        completed.append(t)
+                    else:
                         t["receiptPath"] = r["path"]
                         t["receiptUrl"] = r["url"]
                         # Nas notas também, para o link chegar ao celular pelo CalDAV.
                         ref = "Comprovante: %s" % (r["url"] or "%s/%s" % (r["month"], r["file"]))
                         if ref not in (t.get("notes") or ""):
                             t["notes"] = ((t.get("notes") or "") + "\n" + ref).strip()
-                        touch(t, now)
+                        completed.append(complete(db, t, now))
 
         old = now - 400 * 86400
         db["boletosVistos"] = {k: v for k, v in seen.items() if v >= old}
@@ -804,6 +866,8 @@ def main(argv):
                 extra = []
                 if t["dueText"]:
                     extra.append(("ATRASADA " if t["overdue"] else "") + t["dueText"])
+                if t["repeatText"]:
+                    extra.append("↻ " + t["repeatText"])
                 if t["snoozed"]:
                     extra.append("adiada")
                 tags = "".join("  #" + x for x in (t.get("tags") or []))
@@ -811,13 +875,14 @@ def main(argv):
             return 0
 
         if cmd == "parse":
-            title, due, pr, tags = parse(" ".join(args))
-            out({"title": title, "due": due, "dueText": human_due(due), "priority": pr, "tags": tags})
+            title, due, pr, tags, rrule = parse(" ".join(args))
+            out({"title": title, "due": due, "dueText": human_due(due), "priority": pr, "tags": tags,
+                 "repeat": rrule, "repeatText": recorrencia.human(rrule)})
             return 0
 
         if cmd == "add":
             text = " ".join(args).strip()
-            title, due, pr, tags = parse(text)
+            title, due, pr, tags, rrule = parse(text)
             if not title:
                 print("Tarefa vazia", file=sys.stderr)
                 return 2
@@ -827,6 +892,8 @@ def main(argv):
             tid = uuid.uuid4().hex[:12]
             t = {"id": tid, "uid": "%s@tarefas" % tid, "title": title, "priority": pr, "due": due, "tags": tags,
                  "created": now, "done": None, "snoozeUntil": 0, "snoozes": 0, "lastNag": 0}
+            if rrule:
+                t["repeat"] = rrule
             touch(t, now)
             db["tasks"].append(t)
             changed = True
@@ -847,7 +914,7 @@ def main(argv):
                 print("Tarefa não encontrada", file=sys.stderr)
                 return 1
             if cmd == "done":
-                t["done"] = now
+                complete(db, t, now)
             elif cmd == "undo":
                 t["done"] = None
                 t["lastNag"] = now
@@ -881,7 +948,7 @@ def main(argv):
                 if fold(text) in ("", "nenhum", "sem", "remover"):
                     t["due"] = None
                 else:
-                    _, due, _, _ = parse("x " + text)
+                    _, due, _, _, _ = parse("x " + text)
                     if not due:
                         print("Não entendi a data", file=sys.stderr)
                         return 2
