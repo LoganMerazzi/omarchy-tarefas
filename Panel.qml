@@ -549,6 +549,15 @@ Panel {
       }
 
       PanelActionButton {
+        visible: row.isDone && !!(row.task.receiptPath || row.task.receiptUrl)
+        iconText: "󰈙"
+        tooltipText: "Abrir comprovante"
+        foreground: root.foreground
+        fontFamily: root.fontFamily
+        onClicked: root.run(["comprovante", row.task.id])
+      }
+
+      PanelActionButton {
         visible: !row.isDone && (!!row.task.barcodeDigits || String(row.task.notes || "").indexOf("Código de barras:") >= 0)
         iconText: "󰆏"
         tooltipText: "Copiar código de barras"
