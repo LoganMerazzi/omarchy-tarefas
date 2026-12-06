@@ -280,7 +280,7 @@ PRIO_OUT = {1: "1", 2: "5", 3: "9"}
 
 # Propriedades que esta ponta controla; o resto (de outros clientes) é preservado.
 OWNED = {"SUMMARY", "DUE", "PRIORITY", "STATUS", "COMPLETED", "PERCENT-COMPLETE", "DESCRIPTION", "URL",
-         "LAST-MODIFIED", "DTSTAMP", "X-TAREFAS-SNOOZES", "X-TAREFAS-SNOOZE-UNTIL", "UID", "CATEGORIES"}
+         "LAST-MODIFIED", "DTSTAMP", "X-TAREFAS-SNOOZES", "X-TAREFAS-SNOOZE-UNTIL", "UID", "CATEGORIES", "RRULE"}
 
 
 def _split_list(value):
@@ -308,7 +308,7 @@ def from_ics(ics):
     if s is None or e is None:
         return None
     t = {"title": "", "due": None, "priority": 2, "done": None, "notes": "", "url": "",
-         "uid": None, "lastModified": 0, "tags": []}
+         "uid": None, "lastModified": 0, "tags": [], "repeat": None}
     depth = 0
     status = None
     for l in lines[s + 1:e]:
@@ -337,6 +337,8 @@ def from_ics(ics):
             t["notes"] = _unesc(value)
         elif name == "URL":
             t["url"] = value
+        elif name == "RRULE":
+            t["repeat"] = value.strip() or None
         elif name == "CATEGORIES":
             for c in _split_list(value):
                 c = c.lower()[:30]
@@ -373,6 +375,8 @@ def to_ics(task, now, base=None):
     own.append("PRIORITY:%s" % PRIO_OUT.get(task.get("priority", 2), "5"))
     if task.get("due"):
         own.append("DUE:%s" % _utc(task["due"]))
+    if task.get("repeat") and not task.get("done"):
+        own.append("RRULE:%s" % task["repeat"])
     if task.get("done"):
         own += ["STATUS:COMPLETED", "COMPLETED:%s" % _utc(task["done"]), "PERCENT-COMPLETE:100"]
     else:

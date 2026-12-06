@@ -144,6 +144,7 @@ Panel {
     if (t.priority === 1) parts.push("󰈅 Alta")
     else if (t.priority === 3) parts.push("Baixa")
     if (t.dueText) parts.push((t.overdue ? "Atrasada · " : "") + t.dueText)
+    if (t.repeatText) parts.push("↻ " + t.repeatText)
     if (t.snoozed) {
       var d = new Date(t.snoozeUntil * 1000)
       parts.push("󰒲 até " + d.toLocaleTimeString(Qt.locale("pt_BR"), "HH:mm"))
@@ -159,6 +160,7 @@ Panel {
     if (!preview || !preview.title) return ""
     var s = "→ " + preview.title
     if (preview.dueText) s += "  ·  " + preview.dueText
+    if (preview.repeatText) s += "  ·  ↻ " + preview.repeatText
     if (preview.priority !== 2) s += "  ·  " + priorityText(preview.priority)
     if (preview.tags && preview.tags.length) s += "  ·  #" + preview.tags.join(" #")
     return s
@@ -462,7 +464,7 @@ Panel {
           Text {
             textFormat: Text.PlainText
             width: parent.width
-            text: "! alta · !baixa · #tag · hoje · amanhã · sexta · 15/12 · dia 30 · 14h · 9:30 · em 2h"
+            text: "! alta · !baixa · #tag · hoje · amanhã · sexta · 15/12 · dia 30 · 14h · 9:30 · em 2h · todo dia · toda seg, qua · todo mês dia 5"
             color: Qt.darker(root.foreground, 2.2)
             font.family: root.fontFamily
             font.pixelSize: Style.font.caption
