@@ -184,6 +184,16 @@ def link_boleto(series, src):
     series["lastNag"] = 0
 
 
+def boleto_key(t):
+    """Chave do boleto da tarefa. Tarefa de boleto que chegou pelo CalDAV (criada
+    na outra máquina) não traz o campo `boleto`: sai do título e fica gravada."""
+    if not t.get("boleto") and (t.get("uid") or "").startswith("boleto-"):
+        name = re.sub(r"^pagar\s+", "", (t.get("title") or "").split(" · ")[0].strip(), flags=re.I)
+        if name:
+            t["boleto"] = boletos.match_key(name)
+    return t.get("boleto")
+
+
 def series_for(db, match_key, due_date):
     """Série recorrente pendente desse boleto, vencendo perto de `due_date`, ainda sem boleto."""
     for t in db["tasks"]:
@@ -545,6 +555,7 @@ def apply_remote(t, r, now):
     if t["due"] != old_due:
         t["lastNag"] = 0 if t["due"] and t["due"] > now else now
     t["modified"] = r.get("lastModified") or now
+    boleto_key(t)
 
 
 def merge(db, remote, now):
@@ -730,6 +741,8 @@ def import_boletos(dry_run=False, verbose=False):
         seen = db.setdefault("boletosVistos", {})
         locked_pdfs = db.setdefault("boletosProtegidos", {})
         enriched = []
+        for t in db["tasks"]:
+            boleto_key(t)
         first_run = not db.get("boletosInit")
         cutoff = today if first_run else today - dt.timedelta(days=boletos.LOOKBACK_DAYS)
 
@@ -819,11 +832,15 @@ def import_boletos(dry_run=False, verbose=False):
             rk = "rec:%s:%s:%s" % (r["source"], r["date"], r["key"])
             if rk in seen:
                 continue
-            seen[rk] = now
+            # Sem tarefa ainda (ex.: chega pelo CalDAV depois): tenta de novo até
+            # passar a janela. Só marca como visto quando concluiu algo.
+            if r["date"] < today - dt.timedelta(days=RECEIPT_WINDOW_DAYS):
+                seen[rk] = now
             for t in list(db["tasks"]):
                 if t.get("done") or not t.get("boleto") or t["boleto"] != r["key"] or not t.get("due"):
                     continue
                 if abs((dt.date.fromtimestamp(t["due"]) - r["date"]).days) <= RECEIPT_WINDOW_DAYS:
+                    seen[rk] = now
                     if dry_run:
                         completed.append(t)
                     else:
