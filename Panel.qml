@@ -29,6 +29,7 @@ Panel {
   property var pending: []
   property var done: []
   property int overdueCount: 0
+  property int todayCount: 0
   property string lastError: ""
   property var syncState: null
   property var allTags: []
@@ -46,7 +47,7 @@ Panel {
   readonly property string fontFamily: bar ? bar.fontFamily : Style.font.family
   readonly property string glyph: overdueCount > 0 ? "󰄱" : (pending.length > 0 ? "󰄱" : "󰄲")
 
-  implicitWidth: button.implicitWidth
+  implicitWidth: barRow.implicitWidth
   implicitHeight: button.implicitHeight
 
   function intSetting(name, fallback, lo, hi) {
@@ -83,6 +84,7 @@ Panel {
     pending = s.pending.slice(0, 200)
     done = (s.done || []).slice(0, 6)
     overdueCount = Number(s.overdueCount || 0)
+    todayCount = Number(s.todayCount || 0)
     syncState = s.sync || null
     allTags = (s.tags || []).slice(0, 30)
     if (filterTag !== "" && allTags.indexOf(filterTag) < 0) filterTag = ""
@@ -151,9 +153,18 @@ Panel {
     return s
   }
 
+  // Na barra: quantas vencem hoje; as atrasadas vêm à parte, em vermelho.
   function barText() {
-    if (pending.length === 0) return glyph
-    return glyph + " " + pending.length
+    return todayCount > 0 ? glyph + " " + todayCount : glyph
+  }
+
+  function barTooltip() {
+    if (pending.length === 0) return "Tudo em dia"
+    var parts = []
+    if (overdueCount > 0) parts.push(overdueCount === 1 ? "1 atrasada" : overdueCount + " atrasadas")
+    parts.push(todayCount === 0 ? "nada para hoje" : (todayCount === 1 ? "1 para hoje" : todayCount + " para hoje"))
+    parts.push(pending.length === 1 ? "1 pendente" : pending.length + " pendentes")
+    return parts.join(" · ")
   }
 
   function priorityText(p) {
@@ -287,17 +298,36 @@ Panel {
 
   // ── Bar button ─────────────────────────────────────────────────────────
 
-  WidgetButton {
-    id: button
+  Row {
+    id: barRow
     anchors.fill: parent
-    bar: root.bar
-    text: root.barText()
-    active: root.overdueCount > 0
-    horizontalMargin: 8.75
-    tooltipText: root.opened ? "" : (root.pending.length > 0 ? root.pending[0].title + (root.pending.length > 1 ? "  (+" + (root.pending.length - 1) + ")" : "") : "Tudo em dia")
-    onPressed: function(buttonCode) {
-      if (buttonCode === Qt.MiddleButton) root.tick()
-      else root.toggle()
+    // Encosta o número vermelho no botão, como se fosse o mesmo texto.
+    spacing: -Style.spaceReal(8.75)
+
+    WidgetButton {
+      id: button
+      bar: root.bar
+      text: root.barText()
+      horizontalMargin: 8.75
+      tooltipText: root.opened ? "" : root.barTooltip()
+      onPressed: function(buttonCode) {
+        if (buttonCode === Qt.MiddleButton) root.tick()
+        else root.toggle()
+      }
+    }
+
+    WidgetButton {
+      id: overdueButton
+      bar: root.bar
+      visible: root.overdueCount > 0
+      text: root.overdueCount > 0 ? String(root.overdueCount) : ""
+      active: true
+      horizontalMargin: 8.75
+      tooltipText: root.opened ? "" : root.barTooltip()
+      onPressed: function(buttonCode) {
+        if (buttonCode === Qt.MiddleButton) root.tick()
+        else root.toggle()
+      }
     }
   }
 
