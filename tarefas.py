@@ -416,6 +416,9 @@ def public(db, now):
         "done": done,
         "pendingCount": len(pending),
         "overdueCount": sum(1 for t in pending if t["overdue"]),
+        # Vencem ainda hoje (as atrasadas ficam de fora: contam em overdueCount).
+        "todayCount": sum(1 for t in pending if not t["overdue"] and t.get("due")
+                          and dt.date.fromtimestamp(t["due"]) <= dt.date.fromtimestamp(now)),
         "sync": db.get("sync"),
         "tags": sorted({x for t in pending for x in (t.get("tags") or [])}),
     }

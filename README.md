@@ -13,7 +13,7 @@ git clone https://github.com/LoganMerazzi/omarchy-tarefas ~/.config/omarchy/plug
 omarchy bar put logan.tarefas --section centerBegin --index 0
 ```
 
-- Clique no contador da barra → painel; digite e Enter para adicionar.
+- A barra mostra quantas tarefas vencem hoje e, em vermelho ao lado, quantas estão atrasadas. Passe o mouse para o resumo; clique → painel; digite e Enter para adicionar.
 - Clique numa tarefa para concluir (clique de novo em "Concluídas" para desfazer).
 - 󰒲 adia, 󰆴 apaga. Cada tarefa tem um número limitado de adiamentos.
 
