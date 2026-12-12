@@ -765,10 +765,16 @@ def import_boletos(dry_run=False, verbose=False):
                 for k in keys:
                     seen[k] = now
                 t = next((x for x in db["tasks"] if x["id"] == old_ids[0]), None)
-                if t and not t.get("done"):
+                if (t and t.get("repeat") and b["due"] and t.get("due")
+                        and abs((dt.date.fromtimestamp(t["due"]) - b["due"]).days) > RECEIPT_WINDOW_DAYS):
+                    # A série já concluiu este período e avançou: os dados vão para o
+                    # registro concluído dessa ocorrência, não para a série.
+                    paths = {g["path"] for g in group}
+                    t = next((x for x in db["tasks"] if x.get("done") and x.get("localPath") in paths), None)
+                if t:
                     t["title"], t["notes"] = (x[:MAX_TITLE] if i == 0 else x for i, x in enumerate(boletos.task_text(b)))
                     t["barcodeDigits"] = b["barcodeDigits"]
-                    if b["due"]:
+                    if b["due"] and not t.get("done"):
                         t["due"] = int(dt.datetime.combine(b["due"], dt.time(DEFAULT_MORNING_HOUR)).timestamp())
                     enriched.append(t)
                     if not dry_run:
